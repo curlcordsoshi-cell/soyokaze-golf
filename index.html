@@ -93,6 +93,21 @@ body {
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <script>
+// 画面の細かさ（devicePixelRatio）を、最大 2 として Godot に見せる。
+// iPhone は 3 なので、そのままだと画面の点の数が 2 のときの 2.25 倍になり、メモリ（画面の絵・文字の絵）をたくさん使う。
+// iPhone は使えるメモリに上限があり、こえると読み込み直しになるので、少しだけ細かさを下げて余裕を作る。
+// PC（ふつうは 1〜2）はそのまま。Godot はこの値で、描く大きさと文字の大きさ（main.gd の _apply_scale）を決める。
+(function () {
+  var MAX_DPR = 2;
+  try {
+    var real = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+    if (!real || !real.get || real.get.call(window) <= MAX_DPR) return;
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      get: function () { return Math.min(real.get.call(window), MAX_DPR); }
+    });
+  } catch (e) {}
+})();
 // Godot本体（index.wasm）は 39MB もあるので、縮めたもの（index.wasm.gzbin・約10MB）があればそちらを読み、
 // ブラウザの中で元に戻す。縮めたものが無いときは、ふつうに index.wasm を読む。
 (function () {
@@ -148,7 +163,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1600744,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1613644,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
