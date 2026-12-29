@@ -145,6 +145,74 @@ body {
   };
 })();
 </script>
+<link rel='manifest' href='manifest.webmanifest'>
+<meta name='theme-color' content='#000000'>
+<script>
+// 「ホーム画面に追加」のおすすめ。スマホで、まだホーム画面アプリとして開いていないときだけ、開いてすぐ画面の下に出す。
+// Android の Chrome：本物の「インストール」の画面を出す（manifest.webmanifest が要る。tools/pack_web.sh が作る）。
+// iPhone：ページから追加する方法が無いので、やり方を見せる。
+// 「次から出さない」を押したら localStorage に覚えて、もう出さない。
+(function () {
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; });
+  var mm = function (q) { return window.matchMedia && window.matchMedia(q).matches; };
+  if (window.navigator.standalone === true || mm('(display-mode: standalone)') || mm('(display-mode: fullscreen)')) return;
+  var ua = navigator.userAgent || '';
+  var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/.test(ua);
+  if (!isIOS && !isAndroid) return;
+  try { if (localStorage.getItem('soyokaze_a2hs_off') === '1') return; } catch (e) {}
+  var inApp = /Line[/]|FBAN|FBAV|Instagram|Twitter|MicroMessenger/.test(ua);
+
+  function show() {
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;width:min(92vw,420px);box-sizing:border-box;'
+      + 'background:#fffdf5;color:#333;border-radius:14px;padding:14px 16px;box-shadow:0 4px 18px rgba(0,0,0,.45);'
+      + 'font:15px/1.5 sans-serif;touch-action:manipulation;text-align:center;';
+    var btn = 'border:0;border-radius:10px;padding:10px 14px;font:bold 15px sans-serif;margin:4px;cursor:pointer;';
+    box.innerHTML = '<div id=a2hs-msg>📱 ホーム画面に追加すると、アプリのように全画面で遊べます</div>'
+      + '<div style=margin-top:8px>'
+      + '<button id=a2hs-add style=' + JSON.stringify(btn + 'background:#3a9a5b;color:#fff;') + '>ホーム画面に追加</button>'
+      + '<button id=a2hs-later style=' + JSON.stringify(btn + 'background:#ddd;color:#333;') + '>あとで</button>'
+      + '</div>'
+      + '<div style=margin-top:4px><a id=a2hs-off href=# style=color:#888;font-size:12px>次から出さない</a></div>';
+    document.body.appendChild(box);
+    var $ = function (id) { return document.getElementById(id); };
+    var close = function () { if (box.parentNode) box.parentNode.removeChild(box); };
+    ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (t) {
+      box.addEventListener(t, function (e) { e.stopPropagation(); });
+    });
+    $('a2hs-later').onclick = close;
+    $('a2hs-off').onclick = function (e) {
+      e.preventDefault();
+      try { localStorage.setItem('soyokaze_a2hs_off', '1'); } catch (x) {}
+      close();
+    };
+    $('a2hs-add').onclick = function () {
+      if (deferred) {
+        var d = deferred; deferred = null;
+        d.prompt();
+        d.userChoice.then(close, close);
+        return;
+      }
+      var msg;
+      if (inApp) {
+        msg = 'LINE などのアプリの中からは追加できません。<br>右上のメニューから「ブラウザで開く」を選んで、そこで追加してください。';
+      } else if (isIOS) {
+        msg = 'Safari の <b>共有ボタン</b>（□に↑。見当たらないときは「…」の中）をタップして、<b>「ホーム画面に追加」</b>を選んでください。'
+          + '<div style=font-size:12px;color:#777;margin-top:6px>※ ホーム画面から開くと、Safari で遊んだセーブとは別になります</div>';
+      } else {
+        msg = '右上の <b>⋮</b>（メニュー）から、<b>「ホーム画面に追加」</b>か<b>「アプリをインストール」</b>を選んでください。';
+      }
+      $('a2hs-msg').innerHTML = msg;
+      $('a2hs-add').style.display = 'none';
+      $('a2hs-later').textContent = 'とじる';
+    };
+    window.addEventListener('appinstalled', close);
+  }
+  if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+})();
+</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -163,7 +231,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":23475264,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":23484940,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
