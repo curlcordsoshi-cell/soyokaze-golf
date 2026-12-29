@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>実行環境の確認（そよかぜゴルフ）</title>
+<style>
+  body { font-family: -apple-system, "Hiragino Sans", sans-serif; margin: 0; padding: 16px; padding-top: max(16px, env(safe-area-inset-top)); background: #f4f8f2; color: #1d2b20; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { font-size: 13px; line-height: 1.6; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; background: #fff; }
+  td { border: 1px solid #cfd8cc; padding: 5px 6px; vertical-align: top; word-break: break-all; }
+  td:first-child { width: 38%; color: #3c5a44; }
+  button { font-size: 15px; padding: 10px 14px; margin: 6px 6px 6px 0; border-radius: 10px; border: 1px solid #2f6b3f; background: #3f8a52; color: #fff; }
+  button.warn { background: #b9502f; border-color: #8a3a21; }
+  #mem { font-size: 13px; white-space: pre-wrap; background: #fff; border: 1px solid #cfd8cc; padding: 8px; }
+  textarea { width: 100%; height: 120px; font-size: 11px; }
+</style>
+</head>
+<body>
+<h1>実行環境の確認</h1>
+<p>このページは、ゲームと同じ場所に置いて、<b>ゲームを開くときと同じ方法</b>（ホーム画面のアイコン → ホームページ → リンク）で開いてください。表示された内容を「結果をコピー」で送ってください。ゲームのセーブデータには触りません。</p>
+<table id="t"></table>
+<p>
+  <button onclick="copyAll()">結果をコピー</button>
+</p>
+<h1>メモリの上限テスト（任意）</h1>
+<p>メモリを64MBずつ確保して、この環境で<b>どこまで使えるか</b>を測ります。上限に達すると、ページが落ちて読み込み直されることがあります（それが正常な結果です）。読み込み直されたら、もう一度このページを開くと、落ちる直前の値が下に出ます。<b>ほかのアプリは閉じた状態</b>で試してください。</p>
+<button class="warn" onclick="memTest()">上限テストを始める</button>
+<button onclick="localStorage.removeItem('sg_envcheck_mem'); showMem();">記録を消す</button>
+<div id="mem"></div>
+<textarea id="out" readonly></textarea>
+<script>
+const rows = [];
+function add(k, v) { rows.push([k, String(v)]); }
+function render() {
+  const t = document.getElementById('t');
+  t.innerHTML = '';
+  for (const [k, v] of rows) {
+    const tr = document.createElement('tr');
+    const a = document.createElement('td'); a.textContent = k;
+    const b = document.createElement('td'); b.textContent = v;
+    tr.append(a, b); t.append(tr);
+  }
+  document.getElementById('out').value = rows.map(r => r[0] + ': ' + r[1]).join('\n') + '\n' + document.getElementById('mem').textContent;
+}
+function copyAll() {
+  render();
+  const ta = document.getElementById('out');
+  ta.select();
+  try { navigator.clipboard.writeText(ta.value); } catch (e) { document.execCommand('copy'); }
+}
+async function collect() {
+  add('日時', new Date().toString());
+  add('URL', location.href);
+  add('参照元（referrer）', document.referrer || '(なし)');
+  add('履歴の数（history.length）', history.length);
+  add('ホーム画面アプリとして動作（navigator.standalone）', navigator.standalone);
+  for (const m of ['standalone', 'fullscreen', 'minimal-ui', 'browser']) {
+    if (matchMedia('(display-mode: ' + m + ')').matches) add('表示モード（display-mode）', m);
+  }
+  add('iframe の中か', window.top !== window.self);
+  add('opener があるか（別窓で開かれたか）', !!window.opener);
+  try { const n = performance.getEntriesByType('navigation')[0]; add('開かれ方（navigation type）', n ? n.type : '?'); } catch (e) {}
+  add('UserAgent', navigator.userAgent);
+  add('devicePixelRatio', devicePixelRatio);
+  add('画面（screen）', screen.width + ' x ' + screen.height);
+  add('表示領域（inner）', innerWidth + ' x ' + innerHeight + '（実ピクセル ' + Math.round(innerWidth * devicePixelRatio) + ' x ' + Math.round(innerHeight * devicePixelRatio) + '）');
+  add('crossOriginIsolated', self.crossOriginIsolated);
+  add('SharedArrayBuffer', typeof SharedArrayBuffer !== 'undefined');
+  add('WebAssembly', typeof WebAssembly !== 'undefined');
+  add('navigator.deviceMemory', navigator.deviceMemory === undefined ? '(非対応)' : navigator.deviceMemory);
+  add('hardwareConcurrency', navigator.hardwareConcurrency);
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2');
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      add('WebGL2', 'あり');
+      add('GPU（renderer）', dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+      add('MAX_TEXTURE_SIZE', gl.getParameter(gl.MAX_TEXTURE_SIZE));
+      add('MAX_RENDERBUFFER_SIZE', gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+      add('MAX_SAMPLES', gl.getParameter(gl.MAX_SAMPLES));
+      const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    } else add('WebGL2', 'なし');
+  } catch (e) { add('WebGL2', 'エラー ' + e); }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ac = new AC();
+    add('AudioContext sampleRate', ac.sampleRate);
+    add('AudioContext baseLatency', ac.baseLatency);
+    add('AudioWorklet', !!ac.audioWorklet);
+    ac.close();
+  } catch (e) { add('AudioContext', 'エラー ' + e); }
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      add('保存領域（使用 / 上限）', Math.round(e.usage / 1048576) + 'MB / ' + Math.round(e.quota / 1048576) + 'MB');
+    }
+    if (navigator.storage && navigator.storage.persisted) add('保存の永続化（persisted）', await navigator.storage.persisted());
+  } catch (e) {}
+  add('IndexedDB', typeof indexedDB !== 'undefined');
+  // 同じ場所でゲームが以前に保存したデータがあるか（中身は読まない。データベースの名前だけ）
+  try {
+    if (indexedDB.databases) add('この場所の IndexedDB', (await indexedDB.databases()).map(d => d.name).join(', ') || '(なし)');
+  } catch (e) {}
+  showMem();
+  render();
+}
+function showMem() {
+  const r = localStorage.getItem('sg_envcheck_mem');
+  document.getElementById('mem').textContent = r ? ('前回の上限テスト：' + r) : '上限テストの記録はまだありません。';
+}
+const keep = [];
+function memTest() {
+  if (!confirm('メモリをたくさん使います。ページが落ちて読み込み直されることがあります。始めますか？')) return;
+  keep.length = 0;
+  let mb = 0;
+  const started = new Date().toLocaleString();
+  const step = () => {
+    try {
+      const a = new Uint8Array(64 * 1048576);
+      for (let i = 0; i < a.length; i += 4096) a[i] = 1;   // 実際に使う（触らないと数えられない）
+      keep.push(a);
+      mb += 64;
+      localStorage.setItem('sg_envcheck_mem', started + ' 開始 → ' + mb + 'MB まで確保できた（このあと落ちた／止まった）');
+      document.getElementById('mem').textContent = '確保中… ' + mb + 'MB';
+      if (mb >= 6144) { document.getElementById('mem').textContent = mb + 'MB まで確保できました（ここで止めます）'; keep.length = 0; return; }
+      setTimeout(step, 150);
+    } catch (e) {
+      localStorage.setItem('sg_envcheck_mem', started + ' 開始 → ' + mb + 'MB で確保に失敗（' + e + '）');
+      keep.length = 0;
+      showMem(); render();
+    }
+  };
+  step();
+}
+collect();
+</script>
+</body>
+</html>
