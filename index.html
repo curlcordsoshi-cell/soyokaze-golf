@@ -144,6 +144,48 @@ body {
     }).catch(plain);
   };
 })();
+// 効果音が遅れないように（iPhone）。
+// Godot は鳴らしている音ひとつずつに「再生位置を知らせる係」（AudioWorklet）をつけていて、
+// その係は音の処理 1 回ごと（約 3 ミリ秒ごと）に、ブラウザの本体へ知らせを送る。
+// BGM と効果音がいくつも鳴ると、1 秒に何千もの知らせになり、iPhone では音の処理が詰まって効果音が遅れることがある。
+// そこで、同じ名前の係を、知らせる回数を 16 回に 1 回（約 0.05 秒ごと）にしたものに取りかえる。
+// 再生位置は BGM を同じ所から鳴らし直すとき（bgm.gd の _resync）にしか使わないので、この細かさで足りる。
+// 取りかえに失敗したときは、元の係をそのまま使う。
+(function () {
+  if (!window.AudioWorklet || !AudioWorklet.prototype.addModule || !window.Blob || !window.URL) return;
+  var orig = AudioWorklet.prototype.addModule;
+  var code = `
+class GodotPositionReportingProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [{ name: 'reset', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+  }
+  constructor(...args) { super(...args); this.position = 0; this.count = 15; }
+  process(inputs, _outputs, parameters) {
+    if (parameters['reset'][0] > 0) this.position = 0;
+    const input = inputs[0];
+    if (input && input.length > 0) {
+      this.position += input[0].length;
+      if (++this.count >= 16) { this.count = 0; this.port.postMessage({ type: 'position', data: this.position }); }
+    } else {
+      this.count = 15;
+    }
+    return true;
+  }
+}
+registerProcessor('godot-position-reporting-processor', GodotPositionReportingProcessor);
+`;
+  AudioWorklet.prototype.addModule = function (url, options) {
+    var self = this;
+    if (typeof url !== 'string' || url.indexOf('audio.position.worklet') < 0) return orig.apply(this, arguments);
+    var light;
+    try {
+      light = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    } catch (e) {
+      return orig.call(this, url, options);
+    }
+    return orig.call(this, light, options).catch(function () { return orig.call(self, url, options); });
+  };
+})();
 </script>
 	</head>
 	<body>
@@ -163,7 +205,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":23542572,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":23543276,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
