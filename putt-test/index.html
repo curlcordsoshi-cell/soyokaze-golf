@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>soyokaze_putt_test</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<script>
+// 画面の細かさ（devicePixelRatio）を、最大 2 として Godot に見せる。
+// iPhone は 3 なので、そのままだと画面の点の数が 2 のときの 2.25 倍になり、メモリ（画面の絵・文字の絵）をたくさん使う。
+// iPhone は使えるメモリに上限があり、こえると読み込み直しになるので、少しだけ細かさを下げて余裕を作る。
+// PC（ふつうは 1〜2）はそのまま。Godot はこの値で、描く大きさと文字の大きさ（main.gd の _apply_scale）を決める。
+(function () {
+  var MAX_DPR = 2;
+  try {
+    var real = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+    if (!real || !real.get || real.get.call(window) <= MAX_DPR) return;
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      get: function () { return Math.min(real.get.call(window), MAX_DPR); }
+    });
+  } catch (e) {}
+})();
+// Godot本体（index.wasm）は 39MB もあるので、縮めたもの（index.wasm.gzbin・約10MB）があればそちらを読み、
+// ブラウザの中で元に戻す。縮めたものが無いときは、ふつうに index.wasm を読む。
+(function () {
+  if (!('DecompressionStream' in window)) return;
+  var orig = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    var url = (typeof input === 'string') ? input : '';
+    var base = url.split('?')[0];
+    if (base.slice(-10) !== 'index.wasm') return orig(input, init);
+    var plain = function () { return orig(input, init); };
+    return orig(base + '.gzbin', init).then(function (r) {
+      if (!r.ok || !r.body) return plain();
+      var reader = r.body.getReader();
+      return reader.read().then(function (first) {
+        var head = first.value;
+        if (first.done || !head || head.length < 2) return plain();
+        var src = new ReadableStream({
+          start: function (c) { c.enqueue(head); },
+          pull: function (c) {
+            return reader.read().then(function (x) { if (x.done) c.close(); else c.enqueue(x.value); });
+          },
+          cancel: function () { reader.cancel(); }
+        });
+        // 先頭が gzip の印（1f 8b）なら元に戻す。
+        // ちがうときは、サーバーがもう元に戻して送ってきているので、そのまま使う。
+        if (head[0] === 31 && head[1] === 139) {
+          src = src.pipeThrough(new DecompressionStream('gzip'));
+        } else if (!(head[0] === 0 && head[1] === 97)) {
+          reader.cancel();
+          return plain();
+        }
+        return new Response(src, { status: 200, headers: { 'Content-Type': 'application/wasm' } });
+      });
+    }).catch(plain);
+  };
+})();
+// 音が遅れないように（iPhone）その1。
+// Godot は音の出口（AudioContext）を作るとき、細かさ 44100Hz を指定する。iPhone 本来の細かさは 48000Hz なので、
+// ブラウザが変換をはさみ、全部の音が遅れて聞こえる。元の HTML 版と同じように指定しないで作り、
+// その端末本来の細かさを使わせる（Godot は実際の細かさを読み取って音を作るので、音の高さは変わらない）。
+// 遅れの少なさを優先する指定（interactive）もつける。
+(function () {
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  var Native = function (opts) {
+    var o = {};
+    if (opts) for (var k in opts) if (k !== 'sampleRate') o[k] = opts[k];
+    if (!o.latencyHint) o.latencyHint = 'interactive';
+    try { return new AC(o); } catch (e) { return new AC(opts); }
+  };
+  Native.prototype = AC.prototype;
+  if (window.AudioContext) window.AudioContext = Native;
+  if (window.webkitAudioContext) window.webkitAudioContext = Native;
+})();
+// 音が遅れないように（iPhone）その2。
+// Godot は鳴らしている音ひとつずつに「再生位置を知らせる係」（AudioWorklet）をつけていて、
+// その係は音の処理 1 回ごと（約 3 ミリ秒ごと）に、ブラウザの本体へ知らせを送る。
+// BGM と効果音がいくつも鳴ると、1 秒に何千もの知らせになり、iPhone では音の処理が詰まって効果音が遅れることがある。
+// そこで、同じ名前の係を、知らせる回数を 16 回に 1 回（約 0.05 秒ごと）にしたものに取りかえる。
+// 再生位置は BGM を同じ所から鳴らし直すとき（bgm.gd の _resync）にしか使わないので、この細かさで足りる。
+// 取りかえに失敗したときは、元の係をそのまま使う。
+(function () {
+  if (!window.AudioWorklet || !AudioWorklet.prototype.addModule || !window.Blob || !window.URL) return;
+  var orig = AudioWorklet.prototype.addModule;
+  var code = `
+class GodotPositionReportingProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [{ name: 'reset', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+  }
+  constructor(...args) { super(...args); this.position = 0; this.count = 15; }
+  process(inputs, _outputs, parameters) {
+    if (parameters['reset'][0] > 0) this.position = 0;
+    const input = inputs[0];
+    if (input && input.length > 0) {
+      this.position += input[0].length;
+      if (++this.count >= 16) { this.count = 0; this.port.postMessage({ type: 'position', data: this.position }); }
+    } else {
+      this.count = 15;
+    }
+    return true;
+  }
+}
+registerProcessor('godot-position-reporting-processor', GodotPositionReportingProcessor);
+`;
+  AudioWorklet.prototype.addModule = function (url, options) {
+    var self = this;
+    if (typeof url !== 'string' || url.indexOf('audio.position.worklet') < 0) return orig.apply(this, arguments);
+    var light;
+    try {
+      light = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    } catch (e) {
+      return orig.call(this, url, options);
+    }
+    return orig.call(this, light, options).catch(function () { return orig.call(self, url, options); });
+  };
+})();
+</script>
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1531052,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
