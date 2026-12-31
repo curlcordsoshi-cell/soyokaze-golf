@@ -108,6 +108,19 @@ body {
     });
   } catch (e) {}
 })();
+// ゲームのデータ（index.pck）と Godot本体は、手元のコピーをそのまま使わず、新しい版があるか毎回サーバーに確かめる。
+// 公開先（GitHub Pages）は「10分間は確かめなくてよい」と返すので、更新してもスマホで古い版が動き続けることがあった。
+// 変わっていなければ手元のコピーを使うので、読み込みの量は増えない。下の「縮めたもの」の読み込みもここを通る。
+(function () {
+  var orig = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    if (typeof input !== 'string' || !/(^|\/)index\.(pck|wasm|wasm\.gzbin)$/.test(input)) return orig(input, init);
+    var o = {};
+    if (init) for (var k in init) o[k] = init[k];
+    o.cache = 'no-cache';
+    return orig(input, o);
+  };
+})();
 // Godot本体（index.wasm）は 39MB もあるので、縮めたもの（index.wasm.gzbin・約10MB）があればそちらを読み、
 // ブラウザの中で元に戻す。縮めたものが無いときは、ふつうに index.wasm を読む。
 (function () {
